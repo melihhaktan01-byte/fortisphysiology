@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://vuwsxuxgcpcixpvlsatj.supabase.co; style-src 'unsafe-inline'; script-src 'sha256-x6lmbE24/EH82LhXDwv7cT2NZ9ZLfCD2AzY0IooO7Ek='; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://vuwsxuxgcpcixpvlsatj.supabase.co; style-src 'unsafe-inline'; script-src 'sha256-2BKFKVW6S3QxHD2wzZklqajYnQtdcTUfMWAL3vRnsZ4='; img-src data:; base-uri 'none'; form-action 'none'">
 <title>FTT Desk</title>
 <style>
 :root{--bg:#f6f6f4;--card:#fff;--ink:#16181c;--mute:#666b73;--line:#e3e3df;--red:#e63946;--ok:#1d7a46;--warn:#a15c00;--chip:#eeeeea}
@@ -52,6 +52,19 @@ td,th{text-align:left;padding:6px 8px 6px 0;border-bottom:1px solid var(--line);
 .login{max-width:360px;margin:12vh auto;padding:0 16px}
 .login input{margin:6px 0}
 details summary{cursor:pointer;font-weight:600;margin:4px 0}
+.kv{display:grid;grid-template-columns:minmax(150px,230px) 1fr;gap:0 14px;font-size:14px}
+.kv>div{padding:7px 0;border-bottom:1px solid var(--line)}
+.kv>div:nth-child(odd){color:var(--mute)}
+@media (max-width:560px){.kv{grid-template-columns:1fr}.kv>div:nth-child(odd){border-bottom:0;padding-bottom:0;font-size:12px}}
+ul.tidy{margin:6px 0 10px;padding-left:18px}
+ul.tidy li{margin:5px 0;font-size:14px}
+.sub{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);margin:14px 0 4px}
+.sess{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0}
+.sess h4{margin:0 0 6px;font-size:14px}
+details.in{margin:6px 0;border-top:1px solid var(--line);padding-top:6px}
+details.in>summary{font-size:14px}
+.prog{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+.prog:first-of-type{border-top:0;margin-top:4px;padding-top:0}
 </style>
 </head>
 <body>
@@ -87,7 +100,7 @@ function el(tag, props, ...kids) {
     else if (k === 'on') for (const [ev, fn] of Object.entries(v)) n.addEventListener(ev, fn);
     else n.setAttribute(k, v === true ? '' : v);
   }
-  for (const kid of kids.flat()) {
+  for (const kid of kids.flat(Infinity)) {
     if (kid == null || kid === false) continue;
     n.appendChild(typeof kid === 'object' ? kid : document.createTextNode(String(kid)));
   }
@@ -160,7 +173,7 @@ async function show(k, arg) {
   main.replaceChildren(el('p', { class: 'mute' }, 'Loading...'));
   try {
     const view = k === 'inbox' ? await inbox() : k === 'athletes' ? await athletes(arg) : k === 'athlete' ? await athlete(arg) : k === 'health' ? await health() : await staffView();
-    main.replaceChildren(...view.flat().filter((n) => n != null && n !== false));
+    main.replaceChildren(...view.flat(Infinity).filter((n) => n != null && n !== false));
     window.scrollTo(0, 0);
   } catch (e) {
     if (e.message !== 'expired' && e.message !== '401') main.replaceChildren(fail(e));
@@ -228,6 +241,125 @@ function table(cols, rows) {
     el('tr', {}, cols.map((c) => el('th', {}, c[0]))),
     rows.map((r) => el('tr', {}, cols.map((c) => el('td', {}, c[1](r)))))));
 }
+const nice = (v) => String(v == null ? '' : v).replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+const INTAKE_VALUES = {
+  years_band: { lt1: 'Under 1 year', '1to3': '1 to 3 years', '3to5': '3 to 5 years', '5plus': '5 years or more' },
+  sustained: { lt1mo: 'Under 1 month', '1to3mo': '1 to 3 months', '3moplus': '3 months or more' },
+  response: { fine: 'Fine', run_down: 'Run down', niggling: 'Collecting niggles' },
+  gas_symptom: { round1: 'Gasses in round 1', fade: 'Fades as rounds go on', every_round: 'Gasses every round', slow_recover: 'Slow to recover between rounds', fine: 'Gas tank is fine' },
+  gym_function: { none: 'Works around nothing, trains everything', few: 'Works around a few things', most: 'Works around most things' },
+  weight_cut: { small: 'Small cut', big: 'Big cut' },
+  equipment: { garage_gym: 'Garage gym (no machines)', barbell_only: 'Barbell only', minimal: 'Minimal kit' },
+  mode: { rehab_focus: 'Rehab focus (daily-life pain or getting worse)' },
+};
+const STAGE = { 1: 'fresh or flared', 2: 'avoiding it', 3: 'progressing rehab', 4: 'mostly recovered', 5: 'cleared by function test' };
+function intakeView(pr) {
+  const rows = [];
+  const used = new Set();
+  const add = (label, value) => { if (value != null && value !== '' && value !== false) rows.push([label, value === true ? 'Yes' : String(value)]); };
+  const take = (k) => { used.add(k); return pr[k]; };
+  const val = (k, v) => (INTAKE_VALUES[k] && INTAKE_VALUES[k][v]) || nice(v);
+  add('Age', take('age'));
+  add('Sex', pr.sex ? nice(take('sex')) : null);
+  const aud = take('audience');
+  add('What brings them here', Array.isArray(aud) ? aud.map(nice).join(', ') : null);
+  add('Sport', take('sport'));
+  add('Main goal', pr.goal ? nice(take('goal')) : null);
+  const sec = take('secondary_goals');
+  add('Other goals', Array.isArray(sec) ? sec.map(nice).join(', ') : null);
+  add('Goal in their own words', take('custom_goal'));
+  add('Competition date', take('comp_date'));
+  add('Weeks out from competition', take('comp_weeks_out'));
+  add('Weight cut', pr.weight_cut ? val('weight_cut', take('weight_cut')) : null);
+  add('Lifting consistently for', pr.years_band ? val('years_band', take('years_band')) : null);
+  add('Brand new to lifting', take('lifting_new'));
+  add('Back after 3+ months off', take('returning_after_layoff'));
+  add('Level the engine set', pr.tier ? nice(take('tier')) : null);
+  add('Lifting days a week', take('lift_days'));
+  add('Session length picked', pr.session_cap_min ? take('session_cap_min') + ' min' : null);
+  add('Mat sessions a week', take('bjj_sessions'));
+  add('Hard rolls a week', take('hard_rolls'));
+  const cap = take('capacity');
+  if (cap && typeof cap === 'object') {
+    add('Lifting sessions a week right now', cap.current_sessions);
+    add('Held that volume for', cap.sustained ? val('sustained', cap.sustained) : null);
+    add('Recovery week to week', cap.response ? val('response', cap.response) : null);
+  }
+  add('Gas tank', pr.gas_symptom ? val('gas_symptom', take('gas_symptom')) : null);
+  used.add('aerobic_flag');
+  used.add('equipment');
+  add('Equipment', pr.equipment ? val('equipment', pr.equipment) : 'Full gym');
+  const kit = take('equipment_list');
+  add('Kit they ticked', Array.isArray(kit) ? kit.map(nice).join(', ') : null);
+  const inj = take('injuries');
+  if (Array.isArray(inj) && inj.length) {
+    add('Sore or injured areas', inj.map((i) => nice(i.region) + (i.stage ? ' (' + (STAGE[i.stage] || 'stage ' + i.stage) + ')' : '') + (i.unstable ? ' (unstable)' : '')).join(', '));
+  } else add('Sore or injured areas', 'None reported');
+  add('In the gym with those niggles', pr.gym_function ? val('gym_function', take('gym_function')) : null);
+  add('Program mode', pr.mode ? val('mode', take('mode')) : null);
+  const ok = take('_consented_flags');
+  add('Risks they accepted', Array.isArray(ok) ? ok.map(nice).join(', ') : null);
+  ['dose_mode', 'warmup_min', 'block_style'].forEach((k) => used.add(k));
+  for (const [k, v] of Object.entries(pr)) {
+    if (used.has(k) || v == null) continue;
+    add(nice(k), typeof v === 'object' ? JSON.stringify(v) : v);
+  }
+  return el('div', { class: 'kv' }, rows.map(([l, v]) => [el('div', {}, l), el('div', { class: 'pre' }, v)]));
+}
+function notesView(notes) {
+  const list = (Array.isArray(notes) ? notes : String(notes).split(/\n+/)).map((n) => String(n).trim()).filter(Boolean);
+  const counts = new Map();
+  for (const n of list) counts.set(n, (counts.get(n) || 0) + 1);
+  const told = [], swaps = [], areas = [], trims = [];
+  for (const [n, c] of counts) {
+    let m;
+    if ((m = n.match(/^band repair:\s*(.+)$/i))) trims.push(m[1] + (c > 1 ? '  (x' + c + ')' : ''));
+    else if ((m = n.match(/^([a-z_ ]{2,24}):\s*([^:]{2,80}?)\s*->\s*(.{2,80})$/i))) swaps.push([nice(m[1]), m[2], m[3]]);
+    else if ((m = n.match(/^([a-z_ ]{2,24}):\s*(.+)$/i)) && !/\s/.test(m[1].trim().replace(/_/g, ''))) areas.push([nice(m[1]), m[2]]);
+    else told.push(n);
+  }
+  const cap = (t) => t.replace(/^./, (c) => c.toUpperCase());
+  return el('div', {},
+    told.length ? [el('div', { class: 'sub' }, 'What the athlete was told'), el('ul', { class: 'tidy' }, told.map((t) => el('li', {}, cap(t))))] : null,
+    swaps.length ? [el('div', { class: 'sub' }, 'Exercises swapped for an injury'), table([['Area', (r) => r[0]], ['Was', (r) => r[1]], ['Now', (r) => r[2]]], swaps)] : null,
+    areas.length ? [el('div', { class: 'sub' }, 'Injury adjustments'), el('ul', { class: 'tidy' }, areas.map(([a, t]) => el('li', {}, el('span', { class: 'chip' }, a), ' ' + cap(t))))] : null,
+    trims.length ? el('details', { class: 'in' }, el('summary', {}, 'Removed to stay under weekly limits (' + trims.length + ')'), el('ul', { class: 'tidy mute' }, trims.map((t) => el('li', {}, t)))) : null);
+}
+function programView(p, first) {
+  const bad = p.fell_back_to_template || p.gate_ok === false;
+  const head = el('div', { class: 'row' },
+    el('b', {}, 'Block ' + p.block),
+    el('span', { class: 'mute sm grow' }, 'Built ' + when(p.created_at) + (p.weeks ? ', ' + p.weeks + ' weeks' : '')),
+    p.fell_back_to_template ? el('span', { class: 'chip red' }, 'Fell back to template') : null,
+    p.gate_ok === false ? el('span', { class: 'chip red' }, 'Quality check failed') : null,
+    !bad && p.gate_ok ? el('span', { class: 'chip ok' }, 'Quality check passed') : null,
+    p.overtime_min ? el('span', { class: 'chip warn' }, p.overtime_min + ' min over their time pick') : null,
+    p.repairs ? el('span', { class: 'chip' }, p.repairs + ' auto repairs') : null);
+  const weeks = (p.weeks_detail || []).map((w, i) => el('details', { class: 'in', open: first && i === 0 },
+    el('summary', {}, 'Week ' + (w.week ?? i + 1) + (w.deload ? ' (deload)' : '')),
+    w.sessions.map((se) => el('div', { class: 'sess' },
+      el('h4', {}, 'Day ' + (se.day ?? '') + (se.label ? ': ' + se.label : '') + (se.est_min ? '  (' + se.est_min + ' min)' : '')),
+      table([['Exercise', (x) => x.name || ''], ['Sets', (x) => x.sets ?? ''], ['Reps', (x) => x.reps || ''], ['Load / note', (x) => x.note || ''], ['Rest', (x) => x.rest_s ? x.rest_s + ' s' : '']], se.exercises)))));
+  return el('div', { class: 'prog' }, head,
+    p.injury_notes ? notesView(p.injury_notes) : null,
+    weeks.length ? [el('div', { class: 'sub' }, 'The program'), weeks] : null,
+    p.conditioning && p.conditioning.length ? el('details', { class: 'in' }, el('summary', {}, 'Conditioning'), el('div', { class: 'scroll' }, el('table', {}, p.conditioning.map((r) => el('tr', {}, r.map((c) => el('td', {}, c))))))) : null,
+    p.markdown ? el('details', { class: 'in' }, el('summary', {}, 'Show the program text'), el('div', { class: 'pre sm' }, p.markdown)) : null);
+}
+function liftsView(sets) {
+  const groups = new Map();
+  for (const s of sets) {
+    const k = 'B' + (s.block ?? '') + ' W' + s.week + ' D' + s.day;
+    if (!groups.has(k)) groups.set(k, { at: s.completed_at, ex: new Map() });
+    const g = groups.get(k);
+    if (!g.ex.has(s.exercise)) g.ex.set(s.exercise, []);
+    g.ex.get(s.exercise).push(s);
+  }
+  const one = (s) => (s.actual_reps ?? '?') + (s.actual_kg != null ? ' x ' + Number(s.actual_kg) + ' kg' : ' reps') + (s.actual_rir != null ? ' (' + s.actual_rir + ' left)' : '');
+  return [...groups].map(([k, g], i) => el('details', { class: 'in', open: i === 0 },
+    el('summary', {}, k + '  ' + day(g.at)),
+    table([['Exercise', (r) => r[0]], ['Asked', (r) => r[1][0].prescribed_reps || ''], ['Did (reps x weight, reps left in the tank)', (r) => r[1].slice().sort((a, b) => a.set_index - b.set_index).map(one).join(',  ')]], [...g.ex])));
+}
 async function athlete(id) {
   const { athlete: a } = await api('athlete', { id });
   const name = (a.profile && a.profile.display_name) || a.email;
@@ -261,6 +393,8 @@ async function athlete(id) {
     a.notes.map((n) => el('div', { class: 'sm', style: 'margin-top:8px' }, el('span', { class: 'mute' }, when(n.created_at) + '  '), el('span', { class: 'pre' }, n.note))));
 
   const early = a.sessions.filter((s) => s.ended_early).length;
+  const intake = a.programs.length ? a.programs[0].intake : null;
+  const use = a.usage_30d || {};
   return [
     el('div', { style: 'margin-top:10px' }, el('button', { class: 'small', on: { click: () => show('athletes') } }, 'Back to athletes')),
     el('div', { class: 'card' }, el('h3', { style: 'font-size:19px' }, name),
@@ -268,18 +402,22 @@ async function athlete(id) {
       el('div', { class: 'sm', style: 'margin-top:6px' }, 'Joined ' + day(a.joined) + '. Last sign-in ' + (when(a.last_sign_in) || 'never') + '. App ' + ((a.profile && a.profile.app_build) || 'unknown') + '.'),
       role === 'admin' ? el('div', { style: 'margin-top:10px' }, el('button', { class: 'small', on: { click: async (ev) => { if (!confirm('Add ' + a.email + ' to the staff list as a coach? They will be able to read every athlete.')) return; ev.target.disabled = true; try { await api('staff_add', { id, role: 'coach' }); alert('Added as a coach.'); } catch (e) { alert(e.message); ev.target.disabled = false; } } } }, 'Add to staff as a coach')) : null),
     accCard, notes,
+    intake ? section('Onboarding answers', null, [el('p', { class: 'mute sm' }, 'What they answered for their newest program (block ' + a.programs[0].block + ', ' + day(a.programs[0].created_at) + ').'), intakeView(intake)], true) : el('div', { class: 'card mute' }, 'No onboarding answers on file: this account has not built a program.'),
     section('Enquiries', a.handoffs.length, a.handoffs.map((h) => el('div', { class: 'sm', style: 'margin:8px 0' }, el('b', {}, (h.kind || '') + ': ' + (h.reason || '')), el('span', { class: 'mute' }, '  ' + when(h.created_at)), el('div', { class: 'pre' }, h.excerpt || ''))), a.handoffs.length > 0),
     section('Safety and injury flags', a.flags.length, table([['When', (f) => day(f.created_at)], ['Kind', (f) => f.safety_class || f.kind], ['Area', (f) => f.region || ''], ['Note', (f) => f.note || ''], ['Active', (f) => f.active ? 'yes' : 'no']], a.flags)),
-    section('Programs', a.programs.length, a.programs.map((p) => el('div', { style: 'margin:8px 0' },
-      el('div', { class: 'sm' }, el('b', {}, 'Block ' + p.block), '  built ' + when(p.created_at) + (p.weeks ? ', ' + p.weeks + ' weeks' : '') + (p.fell_back_to_template ? ', FELL BACK TO TEMPLATE' : '') + (p.gate_ok === false ? ', GATE FAILED' : '')),
-      p.injury_notes ? el('div', { class: 'sm pre mute' }, typeof p.injury_notes === 'string' ? p.injury_notes : JSON.stringify(p.injury_notes)) : null,
-      p.markdown ? el('details', {}, el('summary', { class: 'sm' }, 'Show the program'), el('div', { class: 'pre sm' }, p.markdown)) : null))),
+    section('Programs', a.programs.length, a.programs.map((p, i) => programView(p, i === 0)), true),
     section('Sessions', a.sessions.length + (early ? ', ' + early + ' ended early' : ''), table([['When', (s) => when(s.completed_at)], ['Session', (s) => 'B' + (s.block ?? '') + ' W' + s.week + ' D' + s.day + ' ' + (s.label || '')], ['Sets', (s) => s.set_count ?? ''], ['Min', (s) => s.duration_min ?? ''], ['Ended early', (s) => s.ended_early ? (s.early_reason || 'yes') : '']], a.sessions)),
+    section('What they lifted', (a.sets || []).length + ' sets', liftsView(a.sets || [])),
+    section('Extra sessions they logged', (a.extras || []).length, table([['When', (x) => day(x.completed_at)], ['What', (x) => nice(x.kind) + (x.label ? ': ' + x.label : '')], ['Min', (x) => x.duration_min ?? ''], ['Effort /10', (x) => x.rpe ?? '']], a.extras || [])),
+    section('Bodyweight', (a.weights || []).length, table([['When', (x) => day(x.at)], ['kg', (x) => Number(x.kg)]], a.weights || [])),
     section('Coach chat', a.messages.length, el('div', { class: 'chat' }, a.messages.map((m) => el('div', { class: 'msg ' + (m.role === 'athlete' ? 'athlete' : 'coach') }, el('div', { class: 'mute', style: 'font-size:11px' }, (m.role === 'athlete' ? name : 'Coach') + '  ' + when(m.created_at)), el('div', { class: 'pre sm' }, m.content || ''))))),
     a.memory && a.memory.summary ? section('What the coach remembers', null, el('div', { class: 'pre sm' }, a.memory.summary)) : null,
     section('Feedback', a.feedback.length, a.feedback.map((f) => el('div', { class: 'sm', style: 'margin:8px 0' }, el('b', {}, (f.topic || 'feedback') + (f.rating ? ' ' + f.rating + '/5' : '')), el('span', { class: 'mute' }, '  ' + when(f.created_at)), el('div', { class: 'pre' }, f.message || '')))),
     section('Exercise swaps', a.swaps.length, table([['When', (s) => day(s.created_at)], ['From', (s) => s.from_exercise], ['To', (s) => s.to_exercise], ['Reason', (s) => (s.reason || '') + (s.pain_region ? ' (' + s.pain_region + ')' : '')]], a.swaps)),
     section('Store events', a.billing.length, table([['When', (b) => when(b.created_at)], ['Event', (b) => b.type], ['Product', (b) => b.product_id || ''], ['Store', (b) => b.store || ''], ['Applied', (b) => b.applies ? 'yes' : 'no']], a.billing)),
+    section('Usage, last 30 days', null, el('div', { class: 'kv' }, [['Coach messages', use.chat || 0], ['Program builds and rebuilds', use.brain || 0], ['Safety screens', use.screen || 0]].map(([l, v]) => [el('div', {}, l), el('div', {}, v)]))),
+    section('Agreements they accepted', (a.consents || []).length, table([['When', (x) => when(x.created_at)], ['What', (x) => nice(x.kind)], ['Version', (x) => x.copy_version || '']], a.consents || [])),
+    section('App activity trail', (a.events || []).length, table([['When', (x) => when(x.created_at)], ['Event', (x) => nice(x.name)]], a.events || [])),
     section('Crashes on their phone', a.crashes.length, table([['When', (c) => when(c.created_at)], ['Error', (c) => c.message], ['Screen', (c) => c.screen || ''], ['App', (c) => (c.app_build || '') + ' ' + c.platform], ['Type', (c) => c.fatal ? 'closed the app' : c.kind === 'render' ? 'screen crashed' : 'error']], a.crashes)),
   ];
 }
