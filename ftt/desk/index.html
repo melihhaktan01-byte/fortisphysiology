@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://vuwsxuxgcpcixpvlsatj.supabase.co; style-src 'unsafe-inline'; script-src 'sha256-2BKFKVW6S3QxHD2wzZklqajYnQtdcTUfMWAL3vRnsZ4='; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://vuwsxuxgcpcixpvlsatj.supabase.co; style-src 'unsafe-inline'; script-src 'sha256-DeQ4cbqc+2c+Wp7GSRdXLmhYEpuIfYJPnbzruQK5X+M='; img-src data:; base-uri 'none'; form-action 'none'">
 <title>FTT Desk</title>
 <style>
 :root{--bg:#f6f6f4;--card:#fff;--ink:#16181c;--mute:#666b73;--line:#e3e3df;--red:#e63946;--ok:#1d7a46;--warn:#a15c00;--chip:#eeeeea}
@@ -39,6 +39,7 @@ input,textarea{font:inherit;width:100%;padding:10px 12px;border:1px solid var(--
 .chip.warn{color:var(--warn)}
 .pre{white-space:pre-wrap;word-break:break-word}
 .link{color:var(--red);cursor:pointer;font-weight:600;background:none;border:0;padding:0;text-align:left}
+a.link{text-decoration:none}
 h2{font-size:17px;margin:22px 0 4px}
 h3{font-size:15px;margin:0 0 6px}
 table{width:100%;border-collapse:collapse;font-size:13px}
@@ -163,7 +164,7 @@ async function start() {
 }
 function drawNav() {
   const tabs = [['inbox', 'Inbox'], ['athletes', 'Athletes'], ['health', 'App health']];
-  if (role === 'admin') tabs.push(['staff', 'Staff']);
+  if (role === 'admin') tabs.push(['members', 'Members and payments'], ['staff', 'Staff']);
   $('nav').replaceChildren(...tabs.map(([k, label]) => el('button', { class: tab === k || (k === 'athletes' && tab === 'athlete') ? 'on' : '', on: { click: () => show(k) } }, label)));
 }
 function fail(e) { return el('div', { class: 'err' }, e.message || 'That did not work.'); }
@@ -172,7 +173,7 @@ async function show(k, arg) {
   const main = $('main');
   main.replaceChildren(el('p', { class: 'mute' }, 'Loading...'));
   try {
-    const view = k === 'inbox' ? await inbox() : k === 'athletes' ? await athletes(arg) : k === 'athlete' ? await athlete(arg) : k === 'health' ? await health() : await staffView();
+    const view = k === 'inbox' ? await inbox() : k === 'athletes' ? await athletes(arg) : k === 'athlete' ? await athlete(arg) : k === 'health' ? await health() : k === 'members' ? await membersView() : await staffView();
     main.replaceChildren(...view.flat(Infinity).filter((n) => n != null && n !== false));
     window.scrollTo(0, 0);
   } catch (e) {
@@ -371,9 +372,10 @@ async function athlete(id) {
 
   const accCard = el('div', { class: 'card' }, el('h3', {}, 'Membership'), el('div', {}, accText));
   if (acc && acc.active && acc.paid_through_store) {
-    accCard.append(el('p', { class: 'mute sm' }, 'A store subscription can only be cancelled by the athlete, in their iPhone settings under Subscriptions. Refunds are requested from Apple. Nothing here can change it.'));
+    accCard.append(el('p', { class: 'mute sm' }, 'Apple and Google hold this payment, so no app owner can cancel or refund it from here. To cancel: the athlete opens iPhone Settings, their name, Subscriptions. To get money back: they ask Apple at reportaproblem.apple.com. Their access here follows the store automatically.'));
   } else if (role === 'admin') {
-    const days = el('input', { type: 'number', min: '1', max: '366', value: '14', style: 'width:90px' });
+    const days = el('input', { type: 'number', min: '1', max: '3650', value: '14', style: 'width:90px' });
+    const forever = el('input', { type: 'checkbox', style: 'width:auto' });
     const why = el('input', { placeholder: 'Why (kept on record)' });
     const err = el('div', { class: 'err', hidden: true });
     const run = async (action, body, btn) => {
@@ -382,7 +384,8 @@ async function athlete(id) {
     };
     accCard.append(
       el('div', { class: 'row', style: 'margin-top:10px' }, el('span', { class: 'sm' }, 'Give access for'), days, el('span', { class: 'sm' }, 'days'), el('div', { class: 'grow' }, why),
-        el('button', { class: 'primary', on: { click: (ev) => run('grant', { days: Number(days.value), note: why.value }, ev.target) } }, 'Give access')),
+        el('button', { class: 'primary', on: { click: (ev) => { if (forever.checked && !confirm('Give ' + name + ' paid access with NO end date?')) return; run('grant', forever.checked ? { forever: true, note: why.value } : { days: Number(days.value), note: why.value }, ev.target); } } }, 'Give access')),
+      el('label', { class: 'row sm', style: 'margin-top:8px;gap:6px' }, forever, 'No end date (stays until you end it)'),
       acc && acc.active ? el('div', { style: 'margin-top:8px' }, el('button', { class: 'small', on: { click: (ev) => { if (confirm('End granted access for ' + name + ' now?')) run('end_grant', {}, ev.target); } } }, 'End granted access now')) : null,
       err);
   }
@@ -392,16 +395,46 @@ async function athlete(id) {
     el('div', { style: 'margin:8px 0' }, el('button', { class: 'small', on: { click: async (ev) => { if (!note.value.trim()) return; ev.target.disabled = true; try { await api('note_add', { id, note: note.value }); show('athlete', id); } catch (e) { ev.target.disabled = false; alert(e.message); } } } }, 'Save note')),
     a.notes.map((n) => el('div', { class: 'sm', style: 'margin-top:8px' }, el('span', { class: 'mute' }, when(n.created_at) + '  '), el('span', { class: 'pre' }, n.note))));
 
+  let owner = null;
+  if (role === 'admin') {
+    const why = el('input', { placeholder: 'Why (needed for every change, kept on record)' });
+    const msg = el('div', { class: 'sm', hidden: true });
+    const say = (t, bad) => { msg.textContent = t; msg.className = bad ? 'err' : 'sm chip ok'; msg.hidden = false; };
+    const act = async (btn, action, body, sure, done) => {
+      if (why.value.trim().length < 3) { say('Write why first.', true); why.focus(); return; }
+      if (sure && !confirm(sure)) return;
+      btn.disabled = true; msg.hidden = true;
+      try { const r = await api(action, { id, reason: why.value, ...body }); if (done === 'reload') show('athlete', id); else { say(typeof done === 'function' ? done(r) : done); btn.disabled = false; } }
+      catch (e) { say(e.message, true); btn.disabled = false; }
+    };
+    const nameIn = el('input', { value: (a.profile && a.profile.display_name) || '', maxlength: '80' });
+    const emailIn = el('input', { type: 'email', value: a.email || '', maxlength: '254' });
+    const mem = el('textarea', { rows: '5', maxlength: '6000' });
+    mem.value = (a.memory && a.memory.summary) || '';
+    const line = (label, ...kids) => el('div', { class: 'row', style: 'margin-top:10px' }, el('div', { class: 'sm mute', style: 'width:130px' }, label), ...kids);
+    owner = el('details', { class: 'card' }, el('summary', {}, 'Owner controls'),
+      el('p', { class: 'mute sm' }, 'Only you see this. Every change is recorded with your name, your reason and what was there before.'),
+      why, msg,
+      line('Name', el('div', { class: 'grow' }, nameIn), el('button', { class: 'small', on: { click: (ev) => act(ev.target, 'set_name', { name: nameIn.value }, null, 'reload') } }, 'Save name')),
+      line('Sign-in email', el('div', { class: 'grow' }, emailIn), el('button', { class: 'small', on: { click: (ev) => act(ev.target, 'change_email', { email: emailIn.value }, 'Change the sign-in email from ' + a.email + ' to ' + emailIn.value.trim() + '? They will sign in with the new one from now on.', 'reload') } }, 'Change email')),
+      line('Password', el('button', { class: 'small', on: { click: (ev) => act(ev.target, 'send_reset', {}, 'Email a password reset link to ' + a.email + '?', 'Reset email sent to ' + a.email + '.') } }, 'Email them a reset link'), el('span', { class: 'mute sm grow' }, 'Nobody can see or set their password. They choose a new one from the link.')),
+      line('Daily limits', el('button', { class: 'small', on: { click: (ev) => act(ev.target, 'usage_reset', { kind: 'chat' }, null, (r) => 'Coach messages reset (' + r.cleared + ' cleared).') } }, 'Reset coach messages'),
+        el('button', { class: 'small', on: { click: (ev) => act(ev.target, 'usage_reset', { kind: 'brain' }, null, (r) => 'Program builds reset (' + r.cleared + ' cleared).') } }, 'Reset program builds'),
+        el('span', { class: 'mute sm grow' }, 'Hands back the last 24 hours of allowance.')),
+      el('div', { class: 'sm mute', style: 'margin-top:14px' }, 'What the coach remembers about them (edit or clear, the coach reads this on every reply)'), mem,
+      el('div', { style: 'margin-top:8px' }, el('button', { class: 'small', on: { click: (ev) => act(ev.target, 'memory_set', { summary: mem.value, clear: !mem.value.trim() }, mem.value.trim() ? null : 'Clear everything the coach remembers about ' + name + '?', 'reload') } }, 'Save coach memory')),
+      el('p', { class: 'mute sm', style: 'margin-top:14px' }, 'Paid access is in the Membership box above: give any number of days, no end date, or end it now.'));
+  }
   const early = a.sessions.filter((s) => s.ended_early).length;
   const intake = a.programs.length ? a.programs[0].intake : null;
   const use = a.usage_30d || {};
   return [
     el('div', { style: 'margin-top:10px' }, el('button', { class: 'small', on: { click: () => show('athletes') } }, 'Back to athletes')),
     el('div', { class: 'card' }, el('h3', { style: 'font-size:19px' }, name),
-      el('div', { class: 'mute sm' }, a.email),
+      el('div', { class: 'mute sm' }, a.email, a.email ? ['  ', el('a', { class: 'link', href: 'mailto:' + encodeURIComponent(a.email).replace('%40', '@') }, 'Write them an email')] : null),
       el('div', { class: 'sm', style: 'margin-top:6px' }, 'Joined ' + day(a.joined) + '. Last sign-in ' + (when(a.last_sign_in) || 'never') + '. App ' + ((a.profile && a.profile.app_build) || 'unknown') + '.'),
       role === 'admin' ? el('div', { style: 'margin-top:10px' }, el('button', { class: 'small', on: { click: async (ev) => { if (!confirm('Add ' + a.email + ' to the staff list as a coach? They will be able to read every athlete.')) return; ev.target.disabled = true; try { await api('staff_add', { id, role: 'coach' }); alert('Added as a coach.'); } catch (e) { alert(e.message); ev.target.disabled = false; } } } }, 'Add to staff as a coach')) : null),
-    accCard, notes,
+    accCard, owner, notes,
     intake ? section('Onboarding answers', null, [el('p', { class: 'mute sm' }, 'What they answered for their newest program (block ' + a.programs[0].block + ', ' + day(a.programs[0].created_at) + ').'), intakeView(intake)], true) : el('div', { class: 'card mute' }, 'No onboarding answers on file: this account has not built a program.'),
     section('Enquiries', a.handoffs.length, a.handoffs.map((h) => el('div', { class: 'sm', style: 'margin:8px 0' }, el('b', {}, (h.kind || '') + ': ' + (h.reason || '')), el('span', { class: 'mute' }, '  ' + when(h.created_at)), el('div', { class: 'pre' }, h.excerpt || ''))), a.handoffs.length > 0),
     section('Safety and injury flags', a.flags.length, table([['When', (f) => day(f.created_at)], ['Kind', (f) => f.safety_class || f.kind], ['Area', (f) => f.region || ''], ['Note', (f) => f.note || ''], ['Active', (f) => f.active ? 'yes' : 'no']], a.flags)),
@@ -432,6 +465,30 @@ async function health() {
       el('div', { class: 'row' }, el('span', { class: 'chip' + (c.fatal || c.kind === 'render' ? ' red' : '') }, c.fatal ? 'Closed the app' : c.kind === 'render' ? 'Screen crashed' : 'Error'), el('span', { class: 'grow', style: 'font-weight:600' }, c.message), el('span', { class: 'mute sm' }, when(c.last_seen))),
       el('div', { class: 'sm mute', style: 'margin-top:6px' }, c.n + ' times, ' + c.athletes + ' athletes. Screens: ' + (c.screens || 'unknown') + '. ' + (c.builds || '')),
       c.sample_stack ? el('details', {}, el('summary', { class: 'sm' }, 'Technical detail'), el('div', { class: 'pre sm mute' }, c.sample_stack)) : null)),
+  ];
+}
+
+async function membersView() {
+  const { members, events, accounts, truncated } = await api('members');
+  const who = (m) => athleteLink(m.user_id, null, m.email || 'Account');
+  const live = members.filter((m) => m.active);
+  const paying = live.filter((m) => m.paid_through_store);
+  const noEnd = live.filter((m) => !m.paid_through_store && !m.expires_at);
+  const dated = live.filter((m) => !m.paid_through_store && m.expires_at).sort((x, y) => new Date(x.expires_at) - new Date(y.expires_at));
+  const ended = members.filter((m) => !m.active);
+  const left = (t) => { const d = Math.ceil((new Date(t) - Date.now()) / 86400000); return d <= 0 ? 'today' : d + (d === 1 ? ' day' : ' days'); };
+  return [
+    el('div', { class: 'tiles' }, tile(paying.length, 'Paying through the store'), tile(dated.length, 'Free access with an end date'), tile(noEnd.length, 'Free access, no end date'), tile(ended.length, 'Access ended'), tile(accounts - live.length, 'Free accounts'), tile(accounts, 'Accounts, all time')),
+    truncated ? el('div', { class: 'err' }, 'This list has outgrown one page and is incomplete. Tell Claude to add paging.') : null,
+    el('h2', {}, 'Paying through the store'),
+    paying.length ? el('div', { class: 'card' }, table([['Athlete', who], ['Store', (m) => nice(m.source)], ['Current period ends', (m) => when(m.expires_at)], ['Last change', (m) => day(m.updated_at)]], paying)) : el('p', { class: 'mute' }, 'Nobody is paying yet.'),
+    el('h2', {}, 'Free access with an end date'),
+    dated.length ? el('div', { class: 'card' }, table([['Athlete', who], ['Ends', (m) => day(m.expires_at)], ['Time left', (m) => left(m.expires_at)], ['Why', (m) => m.note || nice(m.source)]], dated)) : el('p', { class: 'mute' }, 'None.'),
+    el('h2', {}, 'Free access, no end date'),
+    noEnd.length ? el('details', { class: 'card', open: noEnd.length <= 12 }, el('summary', {}, noEnd.length + ' accounts keep paid features for free until you end it'), table([['Athlete', who], ['Type', (m) => nice(m.source)], ['Why', (m) => m.note || ''], ['Since', (m) => day(m.updated_at)]], noEnd)) : el('p', { class: 'mute' }, 'None.'),
+    el('h2', {}, 'Store events, newest first'),
+    events.length ? el('div', { class: 'card' }, table([['When', (b) => when(b.created_at)], ['Athlete', (b) => b.user_id ? athleteLink(b.user_id, null, b.email || 'Account') : 'Unknown'], ['Event', (b) => nice(String(b.type || '').toLowerCase())], ['Product', (b) => b.product_id || ''], ['Store', (b) => nice(String(b.store || '').toLowerCase())], ['Counted', (b) => b.applies ? 'yes' : 'no']], events)) : el('p', { class: 'mute' }, 'No store events yet.'),
+    ended.length ? el('details', { class: 'card' }, el('summary', {}, 'Access ended (' + ended.length + ')'), table([['Athlete', who], ['Type', (m) => nice(m.source)], ['Ended', (m) => day(m.expires_at)], ['Why', (m) => m.note || '']], ended)) : null,
   ];
 }
 
