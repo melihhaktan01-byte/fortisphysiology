@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://vuwsxuxgcpcixpvlsatj.supabase.co; style-src 'unsafe-inline'; script-src 'sha256-x6lmbE24/EH82LhXDwv7cT2NZ9ZLfCD2AzY0IooO7Ek='; img-src data:; base-uri 'none'; form-action 'none'">
+<title>FTT Desk</title>
+<style>
+:root{--bg:#f6f6f4;--card:#fff;--ink:#16181c;--mute:#666b73;--line:#e3e3df;--red:#e63946;--ok:#1d7a46;--warn:#a15c00;--chip:#eeeeea}
+@media (prefers-color-scheme:dark){:root{--bg:#111315;--card:#1b1e22;--ink:#f1f1ee;--mute:#9aa0a8;--line:#2c3036;--red:#ff4f5a;--ok:#5fd08f;--warn:#f0b35a;--chip:#262a30}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+[hidden]{display:none!important}
+header{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:5}
+header b{font-size:17px}
+header .who{margin-left:auto;color:var(--mute);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+nav{display:flex;gap:6px;padding:10px 16px;overflow-x:auto}
+nav button{flex:none}
+main{max-width:980px;margin:0 auto;padding:6px 16px 60px}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:8px 13px;cursor:pointer}
+button.on,button.primary{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+button.small{padding:4px 10px;font-size:13px}
+button:disabled{opacity:.5;cursor:default}
+input,textarea{font:inherit;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:10px 0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin:10px 0}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.tile .n{font-size:26px;font-weight:700}
+.tile .l{color:var(--mute);font-size:13px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.grow{flex:1;min-width:0}
+.mute{color:var(--mute)}
+.sm{font-size:13px}
+.chip{display:inline-block;background:var(--chip);border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600}
+.chip.red{background:var(--red);color:#fff}
+.chip.ok{color:var(--ok)}
+.chip.warn{color:var(--warn)}
+.pre{white-space:pre-wrap;word-break:break-word}
+.link{color:var(--red);cursor:pointer;font-weight:600;background:none;border:0;padding:0;text-align:left}
+h2{font-size:17px;margin:22px 0 4px}
+h3{font-size:15px;margin:0 0 6px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{text-align:left;padding:6px 8px 6px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.scroll{overflow-x:auto}
+.msg{margin:6px 0;padding:8px 11px;border-radius:12px;max-width:88%}
+.msg.athlete{background:var(--chip)}
+.msg.coach{border:1px solid var(--line);margin-left:auto}
+.chat{display:flex;flex-direction:column;max-height:520px;overflow-y:auto}
+.err{color:var(--red);font-weight:600;margin:8px 0}
+.login{max-width:360px;margin:12vh auto;padding:0 16px}
+.login input{margin:6px 0}
+details summary{cursor:pointer;font-weight:600;margin:4px 0}
+</style>
+</head>
+<body>
+<div id="login" class="login" hidden>
+  <h2>FTT Desk</h2>
+  <p class="mute sm">Staff only. Sign in with your FTT account.</p>
+  <input id="email" type="email" autocomplete="username" placeholder="Email">
+  <input id="password" type="password" autocomplete="current-password" placeholder="Password">
+  <div id="loginErr" class="err" hidden></div>
+  <button id="signIn" class="primary" style="width:100%;margin-top:8px">Sign in</button>
+</div>
+<div id="app" hidden>
+  <header><b>FTT Desk</b><span id="who" class="who"></span><button id="signOut" class="small">Sign out</button></header>
+  <nav id="nav"></nav>
+  <main id="main"></main>
+</div>
+<script>
+'use strict';
+const SB_URL = 'https://vuwsxuxgcpcixpvlsatj.supabase.co';
+const SB_KEY = 'sb_publishable_IWXlsCdnNSy2sZEiXmfIng_YbSbJTzs';
+const KEY = 'ftt-desk-session';
+const $ = (id) => document.getElementById(id);
+let session = null, role = null, tab = 'inbox';
+
+// Every piece of data on this page is placed as TEXT, never as HTML: chat
+// messages and feedback are written by athletes and must not be able to run
+// anything in a staff member's browser.
+function el(tag, props, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') n.className = v;
+    else if (k === 'on') for (const [ev, fn] of Object.entries(v)) n.addEventListener(ev, fn);
+    else n.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid == null || kid === false) continue;
+    n.appendChild(typeof kid === 'object' ? kid : document.createTextNode(String(kid)));
+  }
+  return n;
+}
+const when = (t) => t ? new Date(t).toLocaleString('en-AU', { timeZone: 'Australia/Sydney', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+const day = (t) => t ? new Date(t).toLocaleDateString('en-AU', { timeZone: 'Australia/Sydney', day: 'numeric', month: 'short', year: 'numeric' }) : '';
+
+function saveSession(s) {
+  session = s;
+  try { s ? sessionStorage.setItem(KEY, JSON.stringify(s)) : sessionStorage.removeItem(KEY); } catch (e) {}
+}
+function showLogin(msg) {
+  saveSession(null); role = null;
+  $('app').hidden = true; $('login').hidden = false;
+  $('loginErr').hidden = !msg; $('loginErr').textContent = msg || '';
+}
+async function signIn() {
+  const email = $('email').value.trim(), password = $('password').value;
+  if (!email || !password) return;
+  $('signIn').disabled = true;
+  try {
+    const r = await fetch(SB_URL + '/auth/v1/token?grant_type=password', {
+      method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.access_token) return showLogin('Wrong email or password.');
+    $('password').value = '';
+    saveSession({ token: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 });
+    await start();
+  } catch (e) {
+    showLogin('Could not reach the server. Check your connection.');
+  } finally {
+    $('signIn').disabled = false;
+  }
+}
+async function api(action, body) {
+  if (!session || session.exp < Date.now() + 5000) { showLogin('Signed out after an hour. Sign in again.'); throw new Error('expired'); }
+  const r = await fetch(SB_URL + '/functions/v1/desk', {
+    method: 'POST',
+    headers: { apikey: SB_KEY, Authorization: 'Bearer ' + session.token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, ...(body || {}) }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401) { showLogin('Sign in again.'); throw new Error('401'); }
+  if (!r.ok) throw new Error(j.error || 'That did not work.');
+  return j;
+}
+async function start() {
+  try {
+    const me = await api('me');
+    role = me.role;
+    $('who').textContent = me.email + ' (' + me.role + ')';
+    $('login').hidden = true; $('app').hidden = false;
+    drawNav(); show('inbox');
+  } catch (e) {
+    if (e.message !== 'expired' && e.message !== '401') showLogin(e.message);
+  }
+}
+function drawNav() {
+  const tabs = [['inbox', 'Inbox'], ['athletes', 'Athletes'], ['health', 'App health']];
+  if (role === 'admin') tabs.push(['staff', 'Staff']);
+  $('nav').replaceChildren(...tabs.map(([k, label]) => el('button', { class: tab === k || (k === 'athletes' && tab === 'athlete') ? 'on' : '', on: { click: () => show(k) } }, label)));
+}
+function fail(e) { return el('div', { class: 'err' }, e.message || 'That did not work.'); }
+async function show(k, arg) {
+  tab = k; drawNav();
+  const main = $('main');
+  main.replaceChildren(el('p', { class: 'mute' }, 'Loading...'));
+  try {
+    const view = k === 'inbox' ? await inbox() : k === 'athletes' ? await athletes(arg) : k === 'athlete' ? await athlete(arg) : k === 'health' ? await health() : await staffView();
+    main.replaceChildren(...view.flat().filter((n) => n != null && n !== false));
+    window.scrollTo(0, 0);
+  } catch (e) {
+    if (e.message !== 'expired' && e.message !== '401') main.replaceChildren(fail(e));
+  }
+}
+const tile = (n, l) => el('div', { class: 'tile' }, el('div', { class: 'n' }, n ?? 0), el('div', { class: 'l' }, l));
+const athleteLink = (id, name, email) => id
+  ? el('button', { class: 'link', on: { click: () => show('athlete', id) } }, name || email || 'Athlete')
+  : el('span', { class: 'mute' }, 'No account');
+
+let inboxAll = false;
+async function inbox() {
+  const [{ overview: o }, { items }] = await Promise.all([api('overview'), api('inbox', { days: 60 })]);
+  const open = items.filter((i) => !i.done);
+  const list = inboxAll ? items : open;
+  const KIND = { handoff: 'Enquiry', feedback: 'Feedback', flag: 'Safety flag' };
+  return [
+    el('div', { class: 'tiles' }, tile(open.length, 'Open inbox items'), tile(o.trained_7d, 'Athletes trained, 7 days'), tile(o.sessions_7d, 'Sessions, 7 days'),
+      tile(o.paying, 'Paying'), tile(o.granted, 'Granted access'), tile(o.joined_7d, 'New sign-ups, 7 days'), tile(o.athletes, 'Accounts, all time'), tile(o.crashes_24h, 'Crashes, 24 hours')),
+    el('div', { class: 'row' }, el('h2', { class: 'grow' }, inboxAll ? 'Inbox, last 60 days' : 'Inbox, open'),
+      el('button', { class: 'small', on: { click: () => { inboxAll = !inboxAll; show('inbox'); } } }, inboxAll ? 'Show open only' : 'Show all')),
+    list.length ? null : el('p', { class: 'mute' }, 'Nothing waiting.'),
+    ...list.map((i) => el('div', { class: 'card' },
+      el('div', { class: 'row' },
+        el('span', { class: 'chip' + (i.kind === 'flag' || i.kind === 'handoff' ? ' red' : '') }, KIND[i.kind] || i.kind),
+        el('div', { class: 'grow' }, athleteLink(i.user_id, i.display_name, i.email), i.email && i.display_name ? el('div', { class: 'mute sm' }, i.email) : null),
+        el('span', { class: 'mute sm' }, when(i.created_at))),
+      el('div', { style: 'font-weight:600;margin-top:6px' }, i.title),
+      i.body ? el('div', { class: 'pre sm', style: 'margin-top:4px' }, i.body) : null,
+      el('div', { class: 'row', style: 'margin-top:10px' },
+        el('button', { class: 'small', on: { click: async (ev) => { ev.target.disabled = true; try { await api('done', { kind: i.kind, item_id: i.item_id, done: !i.done }); show('inbox'); } catch (e) { ev.target.disabled = false; alert(e.message); } } } }, i.done ? 'Reopen' : 'Mark done'),
+        i.done ? el('span', { class: 'chip ok' }, 'Done') : null))),
+  ];
+}
+
+let lastQ = '';
+async function athletes(q) {
+  if (typeof q === 'string') lastQ = q;
+  const { athletes: rows } = await api('search', { q: lastQ });
+  const box = el('input', { type: 'search', placeholder: 'Search by name or email', value: lastQ });
+  const go = () => show('athletes', box.value.trim());
+  box.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  return [
+    el('div', { class: 'row', style: 'margin-top:10px' }, el('div', { class: 'grow' }, box), el('button', { class: 'primary', on: { click: go } }, 'Search')),
+    el('p', { class: 'mute sm' }, lastQ ? rows.length + ' found' : 'Newest accounts'),
+    ...rows.map((a) => el('div', { class: 'card' }, el('div', { class: 'row' },
+      el('div', { class: 'grow' }, athleteLink(a.user_id, a.display_name, a.email), el('div', { class: 'mute sm' }, a.email || '')),
+      el('div', { class: 'sm mute', style: 'text-align:right' },
+        el('div', {}, (a.sessions || 0) + ' sessions' + (a.last_session ? ', last ' + day(a.last_session) : '')),
+        el('div', {}, 'Joined ' + day(a.joined) + accessLabel(a)))))),
+  ];
+}
+function accessLabel(a) {
+  if (!a.plan || a.plan !== 'coach') return '';
+  const live = !a.expires_at || new Date(a.expires_at) > new Date();
+  if (!live) return '';
+  return ['apple', 'google', 'stripe'].includes(a.source) ? ' · paying' : ' · granted';
+}
+
+function section(title, count, body, openNow) {
+  return el('details', { class: 'card', open: !!openNow }, el('summary', {}, title + (count != null ? ' (' + count + ')' : '')), body);
+}
+function table(cols, rows) {
+  return el('div', { class: 'scroll' }, el('table', {},
+    el('tr', {}, cols.map((c) => el('th', {}, c[0]))),
+    rows.map((r) => el('tr', {}, cols.map((c) => el('td', {}, c[1](r)))))));
+}
+async function athlete(id) {
+  const { athlete: a } = await api('athlete', { id });
+  const name = (a.profile && a.profile.display_name) || a.email;
+  const acc = a.access;
+  let accText = 'Free. No subscription and no granted access.';
+  if (acc && acc.active && acc.paid_through_store) accText = 'Paying through ' + (acc.source === 'apple' ? 'the App Store' : acc.source) + (acc.expires_at ? '. Current period ends ' + when(acc.expires_at) + '.' : '.');
+  else if (acc && acc.active) accText = 'Granted access (' + acc.source + ')' + (acc.expires_at ? ' until ' + when(acc.expires_at) + '.' : ', no end date.') + (acc.note ? ' Note: ' + acc.note : '');
+  else if (acc) accText = 'Access ended ' + when(acc.expires_at) + ' (' + acc.source + ').';
+
+  const accCard = el('div', { class: 'card' }, el('h3', {}, 'Membership'), el('div', {}, accText));
+  if (acc && acc.active && acc.paid_through_store) {
+    accCard.append(el('p', { class: 'mute sm' }, 'A store subscription can only be cancelled by the athlete, in their iPhone settings under Subscriptions. Refunds are requested from Apple. Nothing here can change it.'));
+  } else if (role === 'admin') {
+    const days = el('input', { type: 'number', min: '1', max: '366', value: '14', style: 'width:90px' });
+    const why = el('input', { placeholder: 'Why (kept on record)' });
+    const err = el('div', { class: 'err', hidden: true });
+    const run = async (action, body, btn) => {
+      btn.disabled = true; err.hidden = true;
+      try { await api(action, { id, ...body }); show('athlete', id); } catch (e) { err.textContent = e.message; err.hidden = false; btn.disabled = false; }
+    };
+    accCard.append(
+      el('div', { class: 'row', style: 'margin-top:10px' }, el('span', { class: 'sm' }, 'Give access for'), days, el('span', { class: 'sm' }, 'days'), el('div', { class: 'grow' }, why),
+        el('button', { class: 'primary', on: { click: (ev) => run('grant', { days: Number(days.value), note: why.value }, ev.target) } }, 'Give access')),
+      acc && acc.active ? el('div', { style: 'margin-top:8px' }, el('button', { class: 'small', on: { click: (ev) => { if (confirm('End granted access for ' + name + ' now?')) run('end_grant', {}, ev.target); } } }, 'End granted access now')) : null,
+      err);
+  }
+
+  const note = el('textarea', { rows: '2', placeholder: 'Add a staff note (athletes never see this)' });
+  const notes = el('div', { class: 'card' }, el('h3', {}, 'Staff notes'), note,
+    el('div', { style: 'margin:8px 0' }, el('button', { class: 'small', on: { click: async (ev) => { if (!note.value.trim()) return; ev.target.disabled = true; try { await api('note_add', { id, note: note.value }); show('athlete', id); } catch (e) { ev.target.disabled = false; alert(e.message); } } } }, 'Save note')),
+    a.notes.map((n) => el('div', { class: 'sm', style: 'margin-top:8px' }, el('span', { class: 'mute' }, when(n.created_at) + '  '), el('span', { class: 'pre' }, n.note))));
+
+  const early = a.sessions.filter((s) => s.ended_early).length;
+  return [
+    el('div', { style: 'margin-top:10px' }, el('button', { class: 'small', on: { click: () => show('athletes') } }, 'Back to athletes')),
+    el('div', { class: 'card' }, el('h3', { style: 'font-size:19px' }, name),
+      el('div', { class: 'mute sm' }, a.email),
+      el('div', { class: 'sm', style: 'margin-top:6px' }, 'Joined ' + day(a.joined) + '. Last sign-in ' + (when(a.last_sign_in) || 'never') + '. App ' + ((a.profile && a.profile.app_build) || 'unknown') + '.'),
+      role === 'admin' ? el('div', { style: 'margin-top:10px' }, el('button', { class: 'small', on: { click: async (ev) => { if (!confirm('Add ' + a.email + ' to the staff list as a coach? They will be able to read every athlete.')) return; ev.target.disabled = true; try { await api('staff_add', { id, role: 'coach' }); alert('Added as a coach.'); } catch (e) { alert(e.message); ev.target.disabled = false; } } } }, 'Add to staff as a coach')) : null),
+    accCard, notes,
+    section('Enquiries', a.handoffs.length, a.handoffs.map((h) => el('div', { class: 'sm', style: 'margin:8px 0' }, el('b', {}, (h.kind || '') + ': ' + (h.reason || '')), el('span', { class: 'mute' }, '  ' + when(h.created_at)), el('div', { class: 'pre' }, h.excerpt || ''))), a.handoffs.length > 0),
+    section('Safety and injury flags', a.flags.length, table([['When', (f) => day(f.created_at)], ['Kind', (f) => f.safety_class || f.kind], ['Area', (f) => f.region || ''], ['Note', (f) => f.note || ''], ['Active', (f) => f.active ? 'yes' : 'no']], a.flags)),
+    section('Programs', a.programs.length, a.programs.map((p) => el('div', { style: 'margin:8px 0' },
+      el('div', { class: 'sm' }, el('b', {}, 'Block ' + p.block), '  built ' + when(p.created_at) + (p.weeks ? ', ' + p.weeks + ' weeks' : '') + (p.fell_back_to_template ? ', FELL BACK TO TEMPLATE' : '') + (p.gate_ok === false ? ', GATE FAILED' : '')),
+      p.injury_notes ? el('div', { class: 'sm pre mute' }, typeof p.injury_notes === 'string' ? p.injury_notes : JSON.stringify(p.injury_notes)) : null,
+      p.markdown ? el('details', {}, el('summary', { class: 'sm' }, 'Show the program'), el('div', { class: 'pre sm' }, p.markdown)) : null))),
+    section('Sessions', a.sessions.length + (early ? ', ' + early + ' ended early' : ''), table([['When', (s) => when(s.completed_at)], ['Session', (s) => 'B' + (s.block ?? '') + ' W' + s.week + ' D' + s.day + ' ' + (s.label || '')], ['Sets', (s) => s.set_count ?? ''], ['Min', (s) => s.duration_min ?? ''], ['Ended early', (s) => s.ended_early ? (s.early_reason || 'yes') : '']], a.sessions)),
+    section('Coach chat', a.messages.length, el('div', { class: 'chat' }, a.messages.map((m) => el('div', { class: 'msg ' + (m.role === 'athlete' ? 'athlete' : 'coach') }, el('div', { class: 'mute', style: 'font-size:11px' }, (m.role === 'athlete' ? name : 'Coach') + '  ' + when(m.created_at)), el('div', { class: 'pre sm' }, m.content || ''))))),
+    a.memory && a.memory.summary ? section('What the coach remembers', null, el('div', { class: 'pre sm' }, a.memory.summary)) : null,
+    section('Feedback', a.feedback.length, a.feedback.map((f) => el('div', { class: 'sm', style: 'margin:8px 0' }, el('b', {}, (f.topic || 'feedback') + (f.rating ? ' ' + f.rating + '/5' : '')), el('span', { class: 'mute' }, '  ' + when(f.created_at)), el('div', { class: 'pre' }, f.message || '')))),
+    section('Exercise swaps', a.swaps.length, table([['When', (s) => day(s.created_at)], ['From', (s) => s.from_exercise], ['To', (s) => s.to_exercise], ['Reason', (s) => (s.reason || '') + (s.pain_region ? ' (' + s.pain_region + ')' : '')]], a.swaps)),
+    section('Store events', a.billing.length, table([['When', (b) => when(b.created_at)], ['Event', (b) => b.type], ['Product', (b) => b.product_id || ''], ['Store', (b) => b.store || ''], ['Applied', (b) => b.applies ? 'yes' : 'no']], a.billing)),
+    section('Crashes on their phone', a.crashes.length, table([['When', (c) => when(c.created_at)], ['Error', (c) => c.message], ['Screen', (c) => c.screen || ''], ['App', (c) => (c.app_build || '') + ' ' + c.platform], ['Type', (c) => c.fatal ? 'closed the app' : c.kind === 'render' ? 'screen crashed' : 'error']], a.crashes)),
+  ];
+}
+
+async function health() {
+  const [{ overview: o }, { crashes }] = await Promise.all([api('overview'), api('crashes', { days: 14 })]);
+  return [
+    el('div', { class: 'tiles' }, tile(o.crashes_24h, 'Crashes, 24 hours'), tile(o.crashes_7d, 'Crashes, 7 days'), tile(o.coach_messages_7d, 'Coach messages, 7 days'), tile(o.sessions_7d, 'Sessions, 7 days')),
+    el('h2', {}, 'Errors in the last 14 days'),
+    crashes.length ? null : el('p', { class: 'mute' }, 'No crash reports. Reports start once the app update with crash reporting is live.'),
+    ...crashes.map((c) => el('div', { class: 'card' },
+      el('div', { class: 'row' }, el('span', { class: 'chip' + (c.fatal || c.kind === 'render' ? ' red' : '') }, c.fatal ? 'Closed the app' : c.kind === 'render' ? 'Screen crashed' : 'Error'), el('span', { class: 'grow', style: 'font-weight:600' }, c.message), el('span', { class: 'mute sm' }, when(c.last_seen))),
+      el('div', { class: 'sm mute', style: 'margin-top:6px' }, c.n + ' times, ' + c.athletes + ' athletes. Screens: ' + (c.screens || 'unknown') + '. ' + (c.builds || '')),
+      c.sample_stack ? el('details', {}, el('summary', { class: 'sm' }, 'Technical detail'), el('div', { class: 'pre sm mute' }, c.sample_stack)) : null)),
+  ];
+}
+
+async function staffView() {
+  const [{ staff }, { log }] = await Promise.all([api('staff_list'), api('audit_log')]);
+  const names = Object.fromEntries(staff.map((s) => [s.user_id, s.email || s.user_id]));
+  return [
+    el('h2', {}, 'Staff'),
+    el('p', { class: 'mute sm' }, 'To add a coach: they sign up in the app first, then find them under Athletes and press "Add to staff as a coach". Coaches can read everything and add notes. Only an admin can give or end access.'),
+    ...staff.map((s) => el('div', { class: 'card row' }, el('div', { class: 'grow' }, el('b', {}, s.email || s.user_id), el('span', { class: 'chip', style: 'margin-left:8px' }, s.role)),
+      el('button', { class: 'small', on: { click: async (ev) => { if (!confirm('Remove ' + (s.email || 'this person') + ' from staff?')) return; ev.target.disabled = true; try { await api('staff_remove', { id: s.user_id }); show('staff'); } catch (e) { alert(e.message); ev.target.disabled = false; } } } }, 'Remove'))),
+    el('h2', {}, 'Record of desk activity'),
+    table([['When', (l) => when(l.created_at)], ['Who', (l) => names[l.staff_id] || l.staff_id], ['Did', (l) => l.action], ['Athlete', (l) => l.target_user ? el('button', { class: 'link sm', on: { click: () => show('athlete', l.target_user) } }, 'open') : ''], ['Detail', (l) => { const d = { ...l.detail }; delete d.before; const t = JSON.stringify(d); return t === '{}' ? '' : t; }]], log),
+  ];
+}
+
+$('signIn').addEventListener('click', signIn);
+$('password').addEventListener('keydown', (e) => { if (e.key === 'Enter') signIn(); });
+$('signOut').addEventListener('click', () => showLogin());
+try { session = JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (e) { session = null; }
+if (session && session.exp > Date.now() + 5000) start(); else showLogin();
+</script>
+</body>
+</html>
